@@ -164,12 +164,19 @@ def transcribe_audio_thread(audio_q, result_q, lang_mode, enable_translate, back
             language=lang_mode,
             registry_path="words.json",
         )
+    elif backend == "cohere":
+        from asr.cohere_backend import CohereBackend
+        asr_model = CohereBackend(
+            model_name=model_name,
+            language=lang_mode,
+            registry_path="words.json",
+        )
     else:
         raise ValueError(f"未対応のバックエンド: {backend}")
 
     # 辞書の「読み」置換(辞書が効くバックエンドのみ。context では直らないカタカナ化を直す)
     reading_replacer = None
-    if backend in ("hf", "qwen"):
+    if backend in READING_BACKENDS:
         from asr.biasing.readings import ReadingReplacer
         reading_replacer = ReadingReplacer("words.json")
 
@@ -220,7 +227,7 @@ def transcribe_audio_thread(audio_q, result_q, lang_mode, enable_translate, back
                 if hasattr(asr_model, 'oov_candidates') and asr_model.oov_candidates:
                     if oov_queue is not None:
                         oov_queue.put(list(asr_model.oov_candidates))
-            elif backend == "qwen":
+            elif backend in ("qwen", "cohere"):
                 result = asr_model.transcribe(frame)
 
             if final_busy is not None:
@@ -562,18 +569,43 @@ def start_pip_window(result_q, stop_ev, backend=None, registry=None, reload_cb=N
     pip.protocol("WM_DELETE_WINDOW", stop_ev.set)
     pip.mainloop()
 
-# mainブランチ準拠: main()構造統一、backend/model引数のみ差分
-def main():
+# 辞書の「読み」置換を適用するバックエンド（辞書を持つもの）
+READING_BACKENDS = ("hf", "qwen", "cohere")
+# ライブ仮字幕に対応するバックエンド
+LIVE_CAPTION_BACKENDS = ("mlx", "qwen", "cohere")
+DEFAULT_MODELS = {
+    "cohere": "mlx-community/cohere-transcribe-2.0-8bit",
+    "mlx": "mlx-community/whisper-large-v3-turbo",
+    "openai": "large-v3-turbo",
+    "stable-ts": "large-v3-turbo",
+    "hf": "openai/whisper-large-v3-turbo",
+    "qwen": "Qwen/Qwen3-ASR-1.7B",
+}
+
+
+def check_live_captions(args) -> bool:
+    """ライブ仮字幕の前提条件を満たすか。満たさなければ理由を表示して False。"""
+    if not args.dynamic_vad:
+        print("[ライブ字幕] --dynamic-vad が無効のため仮字幕を無効化します", file=sys.stderr)
+        return False
+    if args.backend not in LIVE_CAPTION_BACKENDS:
+        print(f"[ライブ字幕] バックエンド {args.backend} は未対応のため仮字幕を無効化します({'/'.join(LIVE_CAPTION_BACKENDS)}のみ)", file=sys.stderr)
+        return False
+    return True
+
+
+def parse_args(argv=None):
     parser = argparse.ArgumentParser(
         prog="python main.py",
         description="asrivia — リアルタイム音声認識・翻訳ツール",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""\
 よく使うコマンド例:
-  python main.py                                  # デフォルト(MLX Whisper, 日本語)
+  python main.py                                  # デフォルト(Cohere Transcribe 2 MLX, 日本語)
   python main.py --dynamic-vad                    # 低遅延モード(発話終了を自動検知)
   python main.py --language auto --translate      # 言語自動判定 + 翻訳
-  python main.py --backend qwen --dynamic-vad     # Qwen3-ASR(高精度, Apple Silicon)
+  python main.py --backend mlx                    # MLX Whisper large-v3-turbo
+  python main.py --backend qwen --dynamic-vad     # Qwen3-ASR(Apple Silicon)
   python main.py --backend hf --dynamic-vad       # HuggingFace Whisper + バイアシング
   python main.py --backend openai --language en   # PyTorch版Whisperで英語認識
   python main.py --backend mlx --model mlx-community/whisper-medium  # モデル指定
@@ -589,7 +621,7 @@ def main():
     parser.add_argument("--translate", action="store_true", help="翻訳も実行する(指定しないと翻訳なし)")
     parser.add_argument("--translator", choices=["opus", "gemma"], default="opus", help="翻訳器: opus=軽量CPU(デフォルト, 高速) gemma=TranslateGemma 4B(高品質, GPU)")
     # mainブランチ準拠: backend/model引数のみ差分
-    parser.add_argument("--backend", choices=["mlx", "openai", "stable-ts", "hf", "qwen"], default="mlx", help="ASRバックエンド: mlx=ローカル(デフォルト) openai=ローカルPyTorch版Whisper stable-ts=Whisper+VAD hf=HuggingFace Whisper+biasing qwen=Qwen3-ASR 1.7B MLX(高精度・辞書をcontextで反映)")
+    parser.add_argument("--backend", choices=["cohere", "mlx", "openai", "stable-ts", "hf", "qwen"], default="cohere", help="ASRバックエンド: cohere=Cohere Transcribe 2 MLX 8bit(デフォルト・辞書をデコード時の加点で反映) mlx=MLX Whisper openai=ローカルPyTorch版Whisper stable-ts=Whisper+VAD hf=HuggingFace Whisper+biasing qwen=Qwen3-ASR 1.7B MLX(高精度・辞書をcontextで反映)")
     parser.add_argument("--dict", action="store_true", dest="dict_only", help="辞書登録UIのみ起動（ASRなし）")
     parser.add_argument("--model", type=str, default=None, help="使用するモデル名(mlx: HFリポジトリパス、openai: Whisperモデル名)")
     # 動的セグメンテーション関連オプション
@@ -600,27 +632,22 @@ def main():
     parser.add_argument("--max-record", type=float, default=5.0, help="最大録音時間[秒] (default: 5.0)")
     parser.add_argument("--overlap", type=float, default=0.0, help="オーバーラップ時間[秒] (default: 0.0)")
     # 二段デコード(ライブ仮字幕)オプション
-    parser.add_argument("--live-captions", action="store_true", help="発話中にライブ仮字幕を表示(二段デコード。--dynamic-vad 必須, mlx/qwenバックエンドのみ)")
+    parser.add_argument("--live-captions", action="store_true", help="発話中にライブ仮字幕を表示(二段デコード。--dynamic-vad 必須, mlx/qwen/cohereバックエンドのみ)")
     parser.add_argument("--first-model", type=str, default="mlx-community/whisper-small-mlx", help="仮字幕用の小型モデル(HFリポジトリパス, default: mlx-community/whisper-small-mlx)")
     parser.add_argument("--live-interval", type=float, default=1.0, help="仮字幕の更新間隔[秒] (default: 1.0)")
     parser.add_argument("--history-lines", type=int, default=HISTORY_LINES_DEFAULT, help=f"字幕として残す確定発話の行数 (default: {HISTORY_LINES_DEFAULT})")
     # koepus連携オプション
     parser.add_argument("--koepus", action="store_true", help="認識1回ごとにwav+JSONをkoepusのincoming/へ書き出す")
     parser.add_argument("--koepus-dir", type=Path, default=None, help="koepusのincomingディレクトリ(未指定時は環境変数KOEPUS_INCOMING_DIRを使用)")
-    args = parser.parse_args()
-    
-    # デフォルトモデル設定
+    args = parser.parse_args(argv)
     if args.model is None:
-        if args.backend == "mlx":
-            args.model = "mlx-community/whisper-large-v3-turbo"
-        elif args.backend == "openai":
-            args.model = "large-v3-turbo"
-        elif args.backend == "stable-ts":
-            args.model = "large-v3-turbo"
-        elif args.backend == "hf":
-            args.model = "openai/whisper-large-v3-turbo"
-        elif args.backend == "qwen":
-            args.model = "Qwen/Qwen3-ASR-1.7B"
+        args.model = DEFAULT_MODELS[args.backend]
+    return args
+
+
+# mainブランチ準拠: main()構造統一、backend/model引数のみ差分
+def main():
+    args = parse_args()
 
     print(f"ASRバックエンド: {args.backend}")
     print(f"使用モデル: {args.model}")
@@ -656,13 +683,8 @@ def main():
         return
 
     # ライブ仮字幕の前提条件チェック(満たさなければ警告して無効化)
-    if args.live_captions:
-        if not args.dynamic_vad:
-            print("[ライブ字幕] --dynamic-vad が無効のため仮字幕を無効化します", file=sys.stderr)
-            args.live_captions = False
-        elif args.backend not in ("mlx", "qwen"):
-            print(f"[ライブ字幕] バックエンド {args.backend} は未対応のため仮字幕を無効化します(mlx/qwenのみ)", file=sys.stderr)
-            args.live_captions = False
+    if args.live_captions and not check_live_captions(args):
+        args.live_captions = False
 
     audio_q = queue.Queue()
     result_q = queue.Queue()
@@ -688,8 +710,8 @@ def main():
     else:
         audio2wav.initialize_recorder(mode="fixed")
 
-    # hf / qwen バックエンド: UIからregistryを共有するためにここでロード
-    if args.backend in ("hf", "qwen"):
+    # 辞書を持つバックエンド（hf / qwen / cohere）: UIからregistryを共有するためにここでロード
+    if args.backend in READING_BACKENDS:
         from asr.biasing import WordRegistry
         hf_registry = WordRegistry.load("words.json")
         # reload_cbはtranscribeスレッド内のbackendに委譲（mtime監視で自動リロード）

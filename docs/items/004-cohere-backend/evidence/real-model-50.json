@@ -1,0 +1,12 @@
+{
+ "summary": {
+  "words": 32,
+  "mean_cer_plain": 6.273509205171207,
+  "mean_cer_plain_reading": 5.957719731486996,
+  "mean_cer_boost_reading": 5.957719731486996,
+  "mean_s_plain": 0.1155128357000649,
+  "mean_s_boost": 0.1203527074563317,
+  "changed": 0,
+  "note": "asrlance の自声50文（非公開）。発話ごとの文は公開リポジトリに置かない。辞書は asrivia の words.json（32語）"
+ }
+}
