@@ -24,8 +24,9 @@ class GemmaTranslator:
                     "text": text,
                 }],
             }]
+            # transformers 5 は既定で辞書型（BatchEncoding）を返すので、トークン列を明示して受け取る
             prompt = self.tokenizer.apply_chat_template(
-                messages, add_generation_prompt=True
+                messages, add_generation_prompt=True, tokenize=True, return_dict=False
             )
             output = generate(
                 self.model,

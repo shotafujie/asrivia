@@ -1,0 +1,23 @@
+{
+ "summary": {
+  "commit": "a1d68be",
+  "words": 32,
+  "mean_cer_plain": 6.273509205171207,
+  "mean_cer_plain_reading": 5.957719731486996,
+  "mean_cer_boost_reading": 5.957719731486996,
+  "mean_s_plain": 0.11599702584091574,
+  "mean_s_boost": 0.12108930825837888,
+  "changed": 0,
+  "english_auto_say": {
+   "en1": {
+    "language": "en",
+    "text": "The weather is really nice today, so let's go for a walk."
+   },
+   "en2": {
+    "language": "en",
+    "text": "Please review the pull request on GitHub before the meeting."
+   }
+  },
+  "note": "asrlance の自声50文（非公開。発話ごとの文は置かない）。英語は macOS `say -v Samantha` で合成した2文（内容は公開可）。辞書は asrivia の words.json（32語）"
+ }
+}

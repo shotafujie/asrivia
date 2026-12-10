@@ -22,7 +22,9 @@ def _to_hiragana(text: str) -> str:
     return "".join(chr(ord(c) - 0x60) if "\u30a1" <= c <= "\u30f6" else c for c in text)
 
 
-def _parse_readings(reading: str) -> list[str]:
+def _parse_readings(reading) -> list[str]:
+    if not isinstance(reading, str):  # 手で編集された words.json の不正な値は読みなしとして扱う
+        return []
     return [r.strip() for r in _SEPARATORS.split(reading) if r.strip()]
 
 
@@ -46,12 +48,14 @@ class ReadingReplacer:
         self._mtime = mtime
         try:
             registry = WordRegistry.load(self.registry_path)
-        except (ValueError, KeyError, TypeError) as e:
-            # 辞書UIの保存途中を読んだ場合など。直前の置換表を使い続け、次の更新で読み直す
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            # 辞書UIの保存途中を読んだ場合・ファイルとして読めない場合など。直前の置換表を使い続け、次の更新で読み直す
             print(f"[辞書/読み] words.json を読めないため直前の読みを継続: {e}")
             return
         table = {}
         for bw in registry.all():
+            if not isinstance(bw.word, str):  # 手で編集された不正な項目は使わない
+                continue
             for r in _parse_readings(bw.reading):
                 # IME ではひらがなで入力されがちなので、ひらがな・カタカナの両方で照合する
                 for variant in (r, _to_katakana(r), _to_hiragana(r)):

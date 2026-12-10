@@ -1,15 +1,15 @@
 # asrivia
 
-ローカルで動作する音声認識・翻訳アプリケーション。Whisperを使用したリアルタイム文字起こしと、日本語-英語間の翻訳機能を提供します。
+ローカルで動作する音声認識・翻訳アプリケーション。Cohere Transcribe 2（既定）や Whisper を使ったリアルタイム文字起こしと、日本語-英語間の翻訳機能を提供します。
 
 ## 主な機能
 
-- **リアルタイム音声認識**: Whisperによる高精度な文字起こし
+- **リアルタイム音声認識**: 既定は Cohere Transcribe 2 MLX 8bit（自声50文で CER 6.27%・約0.11秒/文。asrlance で測定）
 - **PiPウィンドウ表示**: 常に最前面に表示され、他のアプリケーションの上に重ねて使用可能
 - **日英翻訳**: Opus-MT（軽量・高速）またはTranslateGemma（高品質）を選択可能
 - **非同期翻訳パイプライン**: 認識を待たせず翻訳を別スレッドで実行（バックプレッシャー制御つき）
-- **複数ASRバックエンド対応**: MLX / PyTorch（openai） / stable-ts（VAD付き） / HuggingFace（バイアシング対応） / Qwen3-ASR（MLX・高精度）
-- **コンテキストバイアシング**: 専門用語や固有名詞をブースト（HFバックエンドのみ、`words.json`で管理）
+- **複数ASRバックエンド対応**: Cohere Transcribe 2（MLX・既定） / MLX Whisper / PyTorch（openai） / stable-ts（VAD付き） / HuggingFace（バイアシング対応） / Qwen3-ASR（MLX）
+- **コンテキストバイアシング**: 専門用語や固有名詞をブースト（`words.json`で管理。cohere はデコード時の加点、hf は logits 加点、qwen は context）
 - **入力デバイス選択**: PiPウィンドウからマイク等の入力デバイスを切り替え可能
 - **認識結果のインライン編集**: 確定字幕をダブルクリックしてその場で修正（Enterで確定、Esc/フォーカス喪失でキャンセル。画面表示のみに反映）
 - **辞書登録UI**: 認識結果のOOV（未知語）候補からワンクリックで辞書追加
@@ -24,6 +24,7 @@
 
 | バックエンド | 対応環境 | 推奨メモリ |
 |-------------|---------|-----------|
+| Cohere Transcribe 2（cohere・既定） | macOS（Apple Silicon）・Python 3.11以上 | 16GB以上（モデル約2.6GB） |
 | MLX | macOS（Apple Silicon） | 16GB以上 |
 | PyTorch（openai） | macOS / Linux / Windows | 16GB以上 |
 | stable-ts | macOS / Linux / Windows | 16GB以上 |
@@ -140,17 +141,18 @@ python main.py --language {ja|en|auto} --translate [--translator {opus|gemma}]
 ### ASRバックエンドの選択
 
 ```bash
-python main.py --backend {mlx|openai|stable-ts|hf|qwen}
+python main.py --backend {cohere|mlx|openai|stable-ts|hf|qwen}
 ```
 
 - `--backend`: ASRバックエンドを指定
-  - `mlx`: mlx-whisperを使用（デフォルト、Mac最適化）
+  - `cohere`: Cohere Transcribe 2 MLX 8bit（デフォルト、Apple Silicon専用・Python 3.11以上）。mlx-audio で実行し、初回だけモデルを取得する
+  - `mlx`: mlx-whisperを使用（Mac最適化）
   - `openai`: PyTorch版Whisperを使用（クロスプラットフォーム）
   - `stable-ts`: Whisper + Silero VAD（ハルシネーション抑制）
   - `hf`: HuggingFace Whisper + コンテキストバイアシング（専門用語をブースト）
   - `qwen`: Qwen3-ASR 1.7B（MLX実装）。日本語精度が高く、Python/GitHub等の英字をカタカナ化せず出力できる。Apple Silicon専用。`words.json` の登録語をプロンプト（context）として渡す
 
-### コンテキストバイアシング（hf / qwen バックエンド）
+### コンテキストバイアシング（cohere / hf / qwen バックエンド）
 
 頻出する専門用語・固有名詞をリポジトリ直下の `words.json` に登録すると、認識時にそれらの単語が出やすくなります。
 
@@ -163,10 +165,11 @@ python main.py --backend {mlx|openai|stable-ts|hf|qwen}
 ```
 
 - `boost`: 大きいほど強く優先（目安: 1.5〜3.0）
-- `reading`（任意）: 認識結果にこの読みが出たら `word` に置き換える（例: 「クロード」→ `Claude`）。`,` / `、` 区切りで複数指定でき、長い読みが優先される。hf / qwen バックエンドの確定字幕に適用され、翻訳・koepus にも置換後の文が渡る。英語の登録語がカタカナで出る場合に確実に効く
+- `reading`（任意）: 認識結果にこの読みが出たら `word` に置き換える（例: 「クロード」→ `Claude`）。`,` / `、` 区切りで複数指定でき、長い読みが優先される。cohere / hf / qwen バックエンドの確定字幕に適用され、翻訳・koepus にも置換後の文が渡る。英語の登録語がカタカナで出る場合に確実に効く
 - ファイルは `mtime` を監視して自動リロードされます
 - PiPウィンドウの `📚` ボタンから登録UIも開けます
 - 効き方はバックエンドで異なります
+  - `cohere`: デコード時に、登録語のトークン列へ前方一致で一律2.0を加点する（`boost` は使わない）。加点で出力が変わったのに登録語がまるごと出なかったとき（「クロード」→「Cloud」など）や、出力が長すぎる・繰り返しのときは、加点なしで認識し直す。読みを登録した語は、加点なしの出力を読み置換で直す
   - `hf`: デコード時に登録語のトークンへ加点する（`boost` が効く）
   - `qwen`: 登録語を並べて Qwen3-ASR のシステムプロンプト（context）に渡す。`boost` は使わない。モデルが単語リストをそのまま出力した場合（無音・雑音の短い区間で起こりやすい）は、その区間を捨てる。登録語が2語以下だとこの検出が働かないため、3語以上の登録を推奨。効果の測定は `benchmarks/qwen-context/` を参照
 
