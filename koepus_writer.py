@@ -1,6 +1,6 @@
 """koepus 連携: 認識結果ごとに wav + sidecar JSON を koepus の incoming/ へ書き出す。
 
-契約は /Users/fujiemon/dev/speech/corpus/koepus/docs/integrations/asrivia.md を参照。
+契約は koepus リポジトリの docs/integrations/asrivia.md を参照。
 書き込み順序は wav.tmp -> json.tmp -> wav rename -> json rename。koepus 側の watch は
 *.json を起点にファイルを取り込むため、JSON を最後に確定配置することで「wav がまだ
 書き終わっていないのに JSON だけ見えてしまう」レースを避ける。

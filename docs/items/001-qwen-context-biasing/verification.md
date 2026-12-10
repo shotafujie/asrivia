@@ -49,11 +49,11 @@ TC とテスト関数の対応（テスト定義直上の `# TC-NNN-M` コメン
 ## 実行したコマンドと出力
 
 ```
-$ cd /Users/fujiemon/dev/speech/recognition/asrivia && uv run pytest -v
+$ cd <repo> && uv run pytest -v
 ============================= test session starts ==============================
-platform darwin -- Python 3.11.15, pytest-9.1.1, pluggy-1.6.0 -- /Users/fujiemon/dev/speech/recognition/asrivia/.venv/bin/python3
+platform darwin -- Python 3.11.15, pytest-9.1.1, pluggy-1.6.0 -- <repo>/.venv/bin/python3
 cachedir: .pytest_cache
-rootdir: /Users/fujiemon/dev/speech/recognition/asrivia
+rootdir: <repo>
 configfile: pyproject.toml
 collecting ... collected 88 items
 

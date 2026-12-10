@@ -38,11 +38,11 @@ TC-016-1..TC-023-3 は `tests/test_readings.py`、TC-022-1 / TC-025-1 / TC-025-2
 実行時点で利用者のアプリ（`main.py --backend qwen --dynamic-vad`、PID 22803 ほか）が別プロセスで起動中だった（`pgrep -fl main.py` で確認）。
 
 ```
-$ cd /Users/fujiemon/dev/speech/recognition/asrivia && uv run pytest -v
+$ cd <repo> && uv run pytest -v
 ============================= test session starts ==============================
-platform darwin -- Python 3.11.15, pytest-9.1.1, pluggy-1.6.0 -- /Users/fujiemon/dev/speech/recognition/asrivia/.venv/bin/python3
+platform darwin -- Python 3.11.15, pytest-9.1.1, pluggy-1.6.0 -- <repo>/.venv/bin/python3
 cachedir: .pytest_cache
-rootdir: /Users/fujiemon/dev/speech/recognition/asrivia
+rootdir: <repo>
 configfile: pyproject.toml
 collecting ... collected 91 items
 
