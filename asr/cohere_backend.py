@@ -78,6 +78,15 @@ def boost_ids(history, variants) -> set[int]:
     return out
 
 
+def guess_language(text: str) -> str:
+    """かな・漢字を含めば ja、それ以外は en（auto のときの翻訳の向き・koepus の記録用）。"""
+    for ch in text:
+        code = ord(ch)
+        if 0x3040 <= code <= 0x30FF or 0x4E00 <= code <= 0x9FFF or 0x3400 <= code <= 0x4DBF:
+            return "ja"
+    return "en"
+
+
 def compression_ratio(text: str) -> float:
     data = text.encode()
     return len(data) / len(zlib.compress(data)) if data else 0.0
@@ -113,6 +122,7 @@ class CohereBackend:
         self.registry_path = registry_path
         self._registry_mtime: float | None = None
         self.words: list[str] = []
+        self.boost_words: list[str] = []  # 加点の対象（2トークン以上の形を持つ語）
         self.variants: list[list[int]] = []
         revision = DEFAULT_REVISION if model_name == DEFAULT_MODEL else None
         print(f"[Cohere/MLX] モデルをロード中: {model_name}")
@@ -135,18 +145,22 @@ class CohereBackend:
         self._registry_mtime = mtime
         try:
             registry = WordRegistry.load(self.registry_path)
-        except (ValueError, KeyError, TypeError) as e:
+        except (OSError, ValueError, KeyError, TypeError) as e:
             print(f"[Cohere/MLX] words.json を読めないため直前の辞書を継続: {e}")
             return
         self.words = clean_words(bw.word for bw in registry.all())
         self.variants = build_variants(self.adapter.tokenize, self.words, self.adapter.boundary_ids)
+        self.boost_words = [
+            w for w in self.words
+            if build_variants(self.adapter.tokenize, [w], self.adapter.boundary_ids)
+        ]
         print(f"[Cohere/MLX] 辞書を加点に反映: {len(self.words)}語")
 
     def transcribe(self, audio: np.ndarray) -> dict:
         self._reload_if_changed()
         audio = np.asarray(audio, dtype=np.float32)
         if audio.size == 0 or float(np.max(np.abs(audio))) < SILENCE_PEAK:
-            return {"text": "", "language": self.language}
+            return {"text": "", "language": self._language_of("")}
         tokens, truncated, changed = greedy_decode(self.adapter, audio, self.language, self.variants, BIAS)
         text = self.adapter.detokenize(tokens).strip()
         if self.variants and (
@@ -154,13 +168,18 @@ class CohereBackend:
             or compression_ratio(text) > COMPRESSION_LIMIT
             # 加点で出力が変わったのに登録語がまるごと出ていない（「クロード」→「Cloud」など）。
             # 加点なしの出力なら読み置換で直せるので、そちらを使う
-            or (changed and not any(word in text for word in self.words))
+            or (changed and not any(word in text for word in self.boost_words))
         ):
             tokens, _, _ = greedy_decode(self.adapter, audio, self.language, [], 0.0)
             text = self.adapter.detokenize(tokens).strip()
         if "<|" in text or "|>" in text:
             text = ""
-        return {"text": text, "language": self.language}
+        return {"text": text, "language": self._language_of(text)}
+
+    def _language_of(self, text: str) -> str:
+        if self.language == "auto":
+            return guess_language(text) if text else "ja"
+        return self.language
 
 
 class _MlxAdapter:

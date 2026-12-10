@@ -165,12 +165,22 @@ def transcribe_audio_thread(audio_q, result_q, lang_mode, enable_translate, back
             registry_path="words.json",
         )
     elif backend == "cohere":
-        from asr.cohere_backend import CohereBackend
-        asr_model = CohereBackend(
-            model_name=model_name,
-            language=lang_mode,
-            registry_path="words.json",
-        )
+        try:
+            from asr.cohere_backend import CohereBackend
+            asr_model = CohereBackend(
+                model_name=model_name,
+                language=lang_mode,
+                registry_path="words.json",
+            )
+        except Exception as e:
+            # 既定のバックエンドなので、字幕の出ないまま動き続けず、理由と代わりを示して終了する
+            print(
+                f"[Cohere] バックエンドを使えません: {e}\n"
+                "  Python 3.11 以上・Apple Silicon・初回のモデル取得（約2.6GB）が必要です。"
+                "代わりに `--backend mlx` などを指定してください。",
+                file=sys.stderr,
+            )
+            os._exit(1)
     else:
         raise ValueError(f"未対応のバックエンド: {backend}")
 
@@ -583,6 +593,18 @@ DEFAULT_MODELS = {
 }
 
 
+def load_shared_registry(backend, path="words.json"):
+    """辞書UIと共有する registry。辞書を持たないバックエンドや、words.json を読めないときは None。"""
+    if backend not in READING_BACKENDS:
+        return None
+    from asr.biasing import WordRegistry
+    try:
+        return WordRegistry.load(path)
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        print(f"[辞書] {path} を読めないため、辞書UIを無効にして起動します: {e}", file=sys.stderr)
+        return None
+
+
 def check_live_captions(args) -> bool:
     """ライブ仮字幕の前提条件を満たすか。満たさなければ理由を表示して False。"""
     if not args.dynamic_vad:
@@ -712,8 +734,7 @@ def main():
 
     # 辞書を持つバックエンド（hf / qwen / cohere）: UIからregistryを共有するためにここでロード
     if args.backend in READING_BACKENDS:
-        from asr.biasing import WordRegistry
-        hf_registry = WordRegistry.load("words.json")
+        hf_registry = load_shared_registry(args.backend)
         # reload_cbはtranscribeスレッド内のbackendに委譲（mtime監視で自動リロード）
         hf_reload_cb = None  # backend側でmtime監視するため不要
 
