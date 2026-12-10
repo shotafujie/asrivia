@@ -93,11 +93,11 @@ def compression_ratio(text: str) -> float:
 
 
 def greedy_decode(adapter, audio, language, variants, bias, max_tokens=MAX_TOKENS):
-    """貪欲デコード。返り値は (トークン列, 生成上限に達したか, 加点で選ぶトークンが変わったか)。"""
+    """貪欲デコード。返り値は (トークン列, 生成上限に達したか, 加点で選ぶトークンが変わった位置の集合)。"""
     session = adapter.begin(audio)
     ids = adapter.prompt(language)
     tokens: list[int] = []
-    changed = False
+    flips: set[int] = set()
     for _ in range(max_tokens):
         logits = np.array(session.step(ids), dtype=np.float32)
         plain = int(np.argmax(logits))
@@ -105,12 +105,24 @@ def greedy_decode(adapter, audio, language, variants, bias, max_tokens=MAX_TOKEN
             for token in boost_ids(tokens, variants):
                 logits[token] += bias
         token = int(np.argmax(logits))
-        changed = changed or token != plain
+        if token != plain:
+            flips.add(len(tokens))
         if token == adapter.eos_token_id:
-            return tokens, False, changed
+            return tokens, False, flips
         tokens.append(token)
         ids = [token]
-    return tokens, True, changed
+    return tokens, True, flips
+
+
+def flips_inside_whole_words(tokens, flips, variants) -> bool:
+    """加点で変わった位置がすべて、登録語がまるごと出ている範囲の中にあるか（SPEC-036）。"""
+    covered: set[int] = set()
+    for seq in variants:
+        n = len(seq)
+        for start in range(len(tokens) - n + 1):
+            if tokens[start : start + n] == seq:
+                covered.update(range(start, start + n))
+    return all(i in covered for i in flips)
 
 
 class CohereBackend:
@@ -122,7 +134,6 @@ class CohereBackend:
         self.registry_path = registry_path
         self._registry_mtime: float | None = None
         self.words: list[str] = []
-        self.boost_words: list[str] = []  # 加点の対象（2トークン以上の形を持つ語）
         self.variants: list[list[int]] = []
         revision = DEFAULT_REVISION if model_name == DEFAULT_MODEL else None
         print(f"[Cohere/MLX] モデルをロード中: {model_name}")
@@ -150,10 +161,6 @@ class CohereBackend:
             return
         self.words = clean_words(bw.word for bw in registry.all())
         self.variants = build_variants(self.adapter.tokenize, self.words, self.adapter.boundary_ids)
-        self.boost_words = [
-            w for w in self.words
-            if build_variants(self.adapter.tokenize, [w], self.adapter.boundary_ids)
-        ]
         print(f"[Cohere/MLX] 辞書を加点に反映: {len(self.words)}語")
 
     def transcribe(self, audio: np.ndarray) -> dict:
@@ -161,14 +168,14 @@ class CohereBackend:
         audio = np.asarray(audio, dtype=np.float32)
         if audio.size == 0 or float(np.max(np.abs(audio))) < SILENCE_PEAK:
             return {"text": "", "language": self._language_of("")}
-        tokens, truncated, changed = greedy_decode(self.adapter, audio, self.language, self.variants, BIAS)
+        tokens, truncated, flips = greedy_decode(self.adapter, audio, self.language, self.variants, BIAS)
         text = self.adapter.detokenize(tokens).strip()
         if self.variants and (
             truncated
             or compression_ratio(text) > COMPRESSION_LIMIT
-            # 加点で出力が変わったのに登録語がまるごと出ていない（「クロード」→「Cloud」など）。
+            # 加点で変わった位置が語の途中で終わっている（「クロード」→「Cloud」など）。
             # 加点なしの出力なら読み置換で直せるので、そちらを使う
-            or (changed and not any(word in text for word in self.boost_words))
+            or not flips_inside_whole_words(tokens, flips, self.variants)
         ):
             tokens, _, _ = greedy_decode(self.adapter, audio, self.language, [], 0.0)
             text = self.adapter.detokenize(tokens).strip()

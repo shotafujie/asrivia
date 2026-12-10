@@ -291,3 +291,11 @@ def test_TC_036_2_single_token_word_does_not_excuse_partial_boost(tmp_path):
     backend, _, _ = make_backend(tmp_path, model, words=["GitHub", "は"])
     backend.transcribe(AUDIO)
     assert model.calls == 2
+
+
+def test_TC_036_3_other_whole_word_does_not_excuse_partial_boost(tmp_path):
+    # 「GitHub」はまるごと出る位置（0〜1）とは別に、3つ目で加点により「Git」(11) が選ばれ「Hub」が続かない
+    model = FakeModel([11, 12, 13, 15], near={2: (11, 1.5)})
+    backend, _, _ = make_backend(tmp_path, model, words=["GitHub"])
+    backend.transcribe(AUDIO)
+    assert model.calls == 2
