@@ -35,9 +35,9 @@ spec.md の「範囲外」（右クリックメニューの表示、前面化と
 ```
 $ uv run pytest -v
 ============================= test session starts ==============================
-platform darwin -- Python 3.11.15, pytest-9.1.1, pluggy-1.6.0 -- /Users/fujiemon/dev/speech/recognition/asrivia/.venv/bin/python3
+platform darwin -- Python 3.11.15, pytest-9.1.1, pluggy-1.6.0 -- <repo>/.venv/bin/python3
 cachedir: .pytest_cache
-rootdir: /Users/fujiemon/dev/speech/recognition/asrivia
+rootdir: <repo>
 configfile: pyproject.toml
 collecting ... collected 72 items
 
