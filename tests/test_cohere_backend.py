@@ -312,3 +312,23 @@ def test_TC_030_3_mid_sentence_form_is_boosted(tmp_path):
     model = FakeModel([13, 22, 18], near={2: (12, 1.5)})
     backend, _, _ = make_backend(tmp_path, model, words=["GitHub"])
     assert backend.transcribe(AUDIO)["text"] == "はGitHub"
+
+
+def test_TC_036_4_two_flips_one_partial_falls_back(tmp_path):
+    # 位置0〜1で「GitHub」が加点でまるごと出る。位置3で「Git」が加点で選ばれるが「Hub」が続かない
+    model = FakeModel([18, 12, 13, 14, 15], near={0: (11, 1.5), 3: (11, 1.5)})
+    backend, _, _ = make_backend(tmp_path, model, words=["GitHub"])
+    backend.transcribe(AUDIO)
+    assert model.calls == 2
+
+
+def test_TC_036_4_boost_never_overrides_end(tmp_path):
+    model = FakeModel([13], near={1: (11, 1.5)})  # 2つ目で終端が最大、「Git」は僅差
+    backend, _, _ = make_backend(tmp_path, model, words=["GitHub"])
+    assert backend.transcribe(AUDIO)["text"] == "は"
+    assert model.calls == 1
+
+
+@pytest.mark.parametrize("text,lang", [("ﾃｽﾄ", "ja"), ("café", "auto"), ("Ｈｅｌｌｏ", "auto"), ("123", "auto"), ("Hello, world!", "en"), ("Hello — world…", "en")])
+def test_TC_028_4_language_guess_cases(text, lang):
+    assert cb.guess_language(text) == lang

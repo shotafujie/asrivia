@@ -124,3 +124,14 @@ def test_TC_033_4_non_string_reading_is_ignored(tmp_path):
         {"word": "X", "boost": 2.0, "note": "", "reading": 5},
     ]))
     assert ReadingReplacer(str(path)).apply("クロードです") == "Claudeです"
+
+
+def test_TC_033_5_non_string_word_is_ignored(tmp_path):
+    from asr.biasing.readings import ReadingReplacer
+
+    path = tmp_path / "words.json"
+    path.write_text(json.dumps([
+        {"word": 5, "boost": 2.0, "note": "", "reading": "ご"},
+        {"word": "Claude", "boost": 2.0, "note": "", "reading": "クロード"},
+    ]))
+    assert ReadingReplacer(str(path)).apply("ごクロード") == "ごClaude"

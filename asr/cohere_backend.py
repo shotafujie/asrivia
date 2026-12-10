@@ -107,7 +107,7 @@ def greedy_decode(adapter, audio, language, variants, bias, max_tokens=MAX_TOKEN
     for _ in range(max_tokens):
         logits = np.array(session.step(ids), dtype=np.float32)
         plain = int(np.argmax(logits))
-        if bias and variants:
+        if bias and variants and plain != adapter.eos_token_id:  # 加点は終端の選択を変えない
             for token in boost_ids(tokens, variants):
                 logits[token] += bias
         token = int(np.argmax(logits))

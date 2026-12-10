@@ -54,6 +54,8 @@ class ReadingReplacer:
             return
         table = {}
         for bw in registry.all():
+            if not isinstance(bw.word, str):  # 手で編集された不正な項目は使わない
+                continue
             for r in _parse_readings(bw.reading):
                 # IME ではひらがなで入力されがちなので、ひらがな・カタカナの両方で照合する
                 for variant in (r, _to_katakana(r), _to_hiragana(r)):
