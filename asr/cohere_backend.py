@@ -79,12 +79,18 @@ def boost_ids(history, variants) -> set[int]:
 
 
 def guess_language(text: str) -> str:
-    """かな・漢字を含めば ja、それ以外は en（auto のときの翻訳の向き・koepus の記録用）。"""
-    for ch in text:
+    """auto のときの言語（翻訳の向き・koepus の記録用）。
+
+    かな・漢字（半角カナを含む）を含めば ja、文字がすべて ASCII の英字なら en、それ以外は auto（翻訳しない）。
+    """
+    letters = [ch for ch in text if ch.isalpha()]
+    for ch in letters:
         code = ord(ch)
-        if 0x3040 <= code <= 0x30FF or 0x4E00 <= code <= 0x9FFF or 0x3400 <= code <= 0x4DBF:
+        if 0x3040 <= code <= 0x30FF or 0x3400 <= code <= 0x9FFF or 0xFF66 <= code <= 0xFF9F:
             return "ja"
-    return "en"
+    if letters and all(ch.isascii() for ch in letters):
+        return "en"
+    return "auto"
 
 
 def compression_ratio(text: str) -> float:

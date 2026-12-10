@@ -102,3 +102,25 @@ def test_TC_033_3_main_starts_without_dictionary_ui_on_broken_registry(tmp_path,
     monkeypatch.setattr(main, "start_pip_window", lambda *a, **kw: opened.update(registry=a[3]))
     main.main()
     assert opened == {"registry": None}
+
+
+def test_TC_033_4_unreadable_registry_does_not_stop_captions(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "words.json").mkdir()
+    _fake_cohere(monkeypatch, reply={"text": "こんにちは", "language": "ja"})
+    audio_q, result_q = queue.Queue(), queue.Queue()
+    audio_q.put((1, np.full(16000, 0.1, dtype=np.float32)))
+    audio_q.put(None)
+    main.transcribe_audio_thread(audio_q, result_q, "ja", False, "cohere", "m", None, None, None, None)
+    assert result_q.get_nowait() == ("text", 1, "こんにちは")
+
+
+def test_TC_033_4_non_string_reading_is_ignored(tmp_path):
+    from asr.biasing.readings import ReadingReplacer
+
+    path = tmp_path / "words.json"
+    path.write_text(json.dumps([
+        {"word": "Claude", "boost": 2.0, "note": "", "reading": "クロード"},
+        {"word": "X", "boost": 2.0, "note": "", "reading": 5},
+    ]))
+    assert ReadingReplacer(str(path)).apply("クロードです") == "Claudeです"

@@ -16,12 +16,14 @@ from asr import cohere_backend as cb
 EOS = 0
 PROMPT = {"ja": [1, 2, 3], "en": [1, 2, 4], "auto": [1, 2, 5]}
 # トークン ID と文字列。10="▁"（単独の境界トークン）
-VOCAB = {10: "▁", 11: "Git", 12: "Hub", 13: "は", 14: "便利", 15: "です", 16: "東京", 17: "<|ja|>", 18: "ab"}
+VOCAB = {10: "▁", 11: "Git", 12: "Hub", 13: "は", 14: "便利", 15: "です", 16: "東京", 17: "<|ja|>", 18: "ab",
+         19: "Hello", 20: "|>", 21: "あ", 22: "Git", 23: "안녕"}
 TEXT_TO_IDS = {
     "GitHub": [10, 11, 12],
     "Hub": [12],
     "東京": [16],
-    "の": [],
+    "の": [30],
+    "のGitHub": [30, 22, 12],  # 文中の形は文頭と違うトークン（22）で始まる
 }
 AUDIO = np.full(16000, 0.1, dtype=np.float32)
 
@@ -133,11 +135,11 @@ def test_TC_029_1_silence_skips_model(tmp_path):
 
 def test_TC_030_1_prefix_boost_and_exclusions():
     variants = cb.build_variants(FakeTokenizer().encode, ["GitHub", "Hub", "東京"], boundary_ids={10})
-    assert variants == [[11, 12]]  # 先頭の単独「▁」を外し、1トークン語（Hub・東京）は対象外
+    assert variants == [[11, 12], [22, 12]]  # 文頭の形（先頭の単独「▁」を外す）と文中の形。1トークン語は対象外
     # 語の先頭トークンは常に候補。途中まで一致していれば次のトークンも候補
-    assert cb.boost_ids([5, 11], variants) == {11, 12}
-    assert cb.boost_ids([5], variants) == {11}
-    assert cb.boost_ids([5, 12], variants) == {11}
+    assert cb.boost_ids([5, 11], variants) == {11, 22, 12}
+    assert cb.boost_ids([5], variants) == {11, 22}
+    assert cb.boost_ids([5, 12], variants) == {11, 22}
 
 
 def test_TC_030_1_bias_flips_close_choice(tmp_path):
@@ -235,7 +237,6 @@ def test_TC_036_1_unchanged_output_is_not_redone(tmp_path):
     assert model.calls == 1
 
 
-VOCAB.update({19: "Hello", 20: "|>", 21: "あ"})
 
 
 def test_TC_028_2_auto_language_from_text(tmp_path):
@@ -284,9 +285,9 @@ def test_TC_034_3_closing_marker_alone_is_dropped(tmp_path):
     assert backend.transcribe(AUDIO)["text"] == ""
 
 
-def test_TC_036_2_single_token_word_does_not_excuse_partial_boost(tmp_path):
+def test_TC_036_2_single_token_word_does_not_excuse_partial_boost(tmp_path, monkeypatch):
     # 「は」は1トークン語（加点されない）。加点で「Git」が出たが「GitHub」にならなかった → 認識し直す
-    TEXT_TO_IDS["は"] = [13]
+    monkeypatch.setitem(TEXT_TO_IDS, "は", [13])
     model = FakeModel([13, 14, 15], near={1: (11, 1.5)})  # 加点で「はGitです」になる
     backend, _, _ = make_backend(tmp_path, model, words=["GitHub", "は"])
     backend.transcribe(AUDIO)
@@ -299,3 +300,15 @@ def test_TC_036_3_other_whole_word_does_not_excuse_partial_boost(tmp_path):
     backend, _, _ = make_backend(tmp_path, model, words=["GitHub"])
     backend.transcribe(AUDIO)
     assert model.calls == 2
+
+
+def test_TC_028_3_other_scripts_keep_auto(tmp_path):
+    backend, _, _ = make_backend(tmp_path, FakeModel([23]), language="auto")
+    assert backend.transcribe(AUDIO) == {"text": "안녕", "language": "auto"}
+
+
+def test_TC_030_3_mid_sentence_form_is_boosted(tmp_path):
+    # 「は」の後、文中の形の「Git」(22) が台本の「ab」に僅差。文中の形への加点で「GitHub」になる
+    model = FakeModel([13, 22, 18], near={2: (12, 1.5)})
+    backend, _, _ = make_backend(tmp_path, model, words=["GitHub"])
+    assert backend.transcribe(AUDIO)["text"] == "はGitHub"
